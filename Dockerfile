@@ -23,7 +23,7 @@ RUN composer install \
     --prefer-dist
 
 COPY . .
-RUN composer dump-autoload --optimize --no-dev
+RUN composer dump-autoload --optimize --no-dev --no-scripts
 
 # Stage 3: Runtime PHP-FPM Alpine untuk VM e2-micro
 FROM php:8.6-fpm-alpine AS runtime
@@ -51,7 +51,6 @@ RUN apk add --no-cache \
     intl \
     zip \
     gd \
-    opcache \
     && apk del .build-deps
 
 RUN sed -i 's|^listen = .*|listen = 0.0.0.0:9000|' /usr/local/etc/php-fpm.d/www.conf \
