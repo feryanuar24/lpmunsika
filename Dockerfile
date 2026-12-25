@@ -1,91 +1,87 @@
-# Base: PHP Image
-FROM php:8.5-fpm-alpine AS base
+# Stage 1: Build frontend assets (Vite)
+FROM node:26-alpine AS frontend
+WORKDIR /app
 
-COPY --from=mlocati/php-extension-installer /usr/bin/install-php-extensions /usr/local/bin/
+COPY package.json package-lock.json* ./
+RUN npm ci
 
-RUN apk add --no-cache \
-    shadow \
-    git \
-    curl \
-    unzip \
-    && install-php-extensions \
-    pdo_mysql \
-    mbstring \
-    exif \
-    pcntl \
-    bcmath \
-    redis \
-    gd \
-    intl \
-    zip \
-    opcache
+COPY resources ./resources
+COPY vite.config.* ./
+COPY public ./public
+RUN npm run build
 
-WORKDIR /var/www/html
-
-# Development Stage
-FROM base AS development
-
-COPY --from=composer:latest /usr/bin/composer /usr/bin/composer
-
-COPY docker/php/development.ini /usr/local/etc/php/conf.d/custom.ini
-
-RUN groupmod -o -g 1000 www-data \
-    && usermod -o -u 1000 -g www-data www-data
-
-USER www-data
-
-EXPOSE 9000
-
-CMD ["php-fpm"]
-
-# Vendor: Composer Dependencies
-FROM composer:latest AS vendor
-
-WORKDIR /var/www/html
+# Stage 2: Install PHP dependencies
+FROM composer:2 AS vendor
+WORKDIR /app
 
 COPY composer.json composer.lock ./
 RUN composer install \
     --no-dev \
-    --prefer-dist \
-    --no-scripts \
-    --no-progress \
     --no-interaction \
-    --optimize-autoloader
+    --no-scripts \
+    --no-autoloader \
+    --prefer-dist
 
-# Frontend: Node.js Build
-FROM node:22-alpine AS frontend
+COPY . .
+RUN composer dump-autoload --optimize --no-dev
+
+# Stage 3: Runtime PHP-FPM Alpine untuk VM e2-micro
+FROM php:8.6-fpm-alpine AS runtime
+
+RUN apk add --no-cache \
+    icu-libs \
+    libzip \
+    oniguruma \
+    libpng \
+    libjpeg-turbo \
+    freetype \
+    fcgi \
+    && apk add --no-cache --virtual .build-deps \
+    $PHPIZE_DEPS \
+    icu-dev \
+    libzip-dev \
+    oniguruma-dev \
+    libpng-dev \
+    libjpeg-turbo-dev \
+    freetype-dev \
+    && docker-php-ext-configure gd --with-freetype --with-jpeg \
+    && docker-php-ext-install -j$(nproc) \
+    pdo_mysql \
+    mbstring \
+    intl \
+    zip \
+    gd \
+    opcache \
+    && apk del .build-deps
+
+RUN sed -i 's|^listen = .*|listen = 0.0.0.0:9000|' /usr/local/etc/php-fpm.d/www.conf \
+    && sed -i 's|^;clear_env = no|clear_env = no|' /usr/local/etc/php-fpm.d/www.conf
+
+RUN { \
+    echo 'pm = dynamic'; \
+    echo 'pm.max_children = 8'; \
+    echo 'pm.start_servers = 2'; \
+    echo 'pm.min_spare_servers = 1'; \
+    echo 'pm.max_spare_servers = 4'; \
+    echo 'pm.max_requests = 300'; \
+    } > /usr/local/etc/php-fpm.d/zz-lpmunsika.conf
+
+RUN { \
+    echo 'opcache.enable=1'; \
+    echo 'opcache.memory_consumption=64'; \
+    echo 'opcache.interned_strings_buffer=8'; \
+    echo 'opcache.max_accelerated_files=10000'; \
+    echo 'opcache.validate_timestamps=0'; \
+    } > /usr/local/etc/php-fpm.d/zz-opcache.ini
 
 WORKDIR /var/www/html
 
-COPY package.json package-lock.json ./
-RUN npm ci
-
-COPY vite.config.js tailwind.config.js* ./
-COPY resources/ resources/
-COPY public/ public/
-
-RUN npm run build
-
-# Production Stage
-FROM base AS production
-
-COPY docker/php/production.ini /usr/local/etc/php/conf.d/custom.ini
-
-RUN groupmod -o -g 1000 www-data \
-    && usermod -o -u 1000 -g www-data www-data
-
+COPY --from=vendor /app/vendor ./vendor
 COPY --chown=www-data:www-data . .
+COPY --from=frontend --chown=www-data:www-data /app/public/build ./public/build
 
-COPY --from=vendor --chown=www-data:www-data /var/www/html/vendor ./vendor
-
-COPY --from=frontend --chown=www-data:www-data /var/www/html/public/build ./public/build
-
-RUN mkdir -p storage bootstrap/cache \
-    && chown -R www-data:www-data storage bootstrap/cache \
-    && chmod -R 775 storage bootstrap/cache
-
-USER www-data
+RUN mkdir -p bootstrap/cache storage/framework/{sessions,views,cache} storage/logs \
+    && chown -R www-data:www-data /var/www/html/bootstrap/cache /var/www/html/storage
 
 EXPOSE 9000
-
 CMD ["php-fpm"]
