@@ -62,5 +62,6 @@
 
 <!-- CSRF Token -->
 <meta name="csrf_token" content="{{ csrf_token() }}" />
+<meta name="auth_user" content="{{ auth()->check() ? '1' : '0' }}" />
 
 @include('layouts.partials.google-analytics')

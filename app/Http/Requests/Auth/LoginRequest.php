@@ -32,7 +32,7 @@ class LoginRequest extends FormRequest
             'password' => ['required', 'string', 'max:72'],
         ];
 
-        if (!app()->environment('testing')) {
+        if (RecaptchaRule::isEnabled()) {
             $rules['g-recaptcha-response'] = ['required', new RecaptchaRule('login')];
         }
 

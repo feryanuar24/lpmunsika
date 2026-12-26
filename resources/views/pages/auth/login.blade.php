@@ -60,8 +60,8 @@
 
                 <!-- Remember Me Checkbox -->
                 <div class="flex items-center gap-2">
-                    <input type="checkbox" class="kt-checkbox" id="remember" name="remember"
-                        value="{{ old('remember') }}" />
+                    <input type="checkbox" class="kt-checkbox" id="remember" name="remember" value="1"
+                        @checked(old('remember')) />
                     <label class="kt-label" for="remember">Ingat Saya</label>
                 </div>
 
@@ -85,13 +85,42 @@
 @endsection
 
 @push('scripts')
-    <script
-        src="https://www.google.com/recaptcha/api.js?render={{ config('services.recaptcha.site_key', env('RECAPTCHA_SITE_KEY')) }}">
-    </script>
+    @if (\App\Rules\RecaptchaRule::isEnabled())
+        <script
+            src="https://www.google.com/recaptcha/api.js?render={{ config('services.recaptcha.site_key') }}">
+        </script>
+    @endif
 
     <script>
         document.getElementById('login-form').addEventListener('submit', function(e) {
             e.preventDefault();
+
+            const form = this;
+            const siteKey =
+                '{{ \App\Rules\RecaptchaRule::isEnabled() ? config('services.recaptcha.site_key') : '' }}';
+
+            const submitForm = () => {
+                if (typeof grecaptcha !== 'undefined' && siteKey) {
+                    grecaptcha.ready(function() {
+                        grecaptcha.execute(siteKey, {
+                            action: 'login'
+                        }).then(function(token) {
+                            document.getElementById('g-recaptcha-response')
+                                .value = token;
+                            form.submit();
+                        }).catch(function() {
+                            form.submit();
+                        });
+                    });
+                } else {
+                    form.submit();
+                }
+            };
+
+            if (typeof Swal === 'undefined') {
+                submitForm();
+                return;
+            }
 
             Swal.fire({
                     title: 'Konfirmasi',
@@ -115,28 +144,6 @@
                                 Swal.showLoading();
                             }
                         });
-
-                        const form = this;
-                        const siteKey =
-                            '{{ config('services.recaptcha.site_key', env('RECAPTCHA_SITE_KEY')) }}';
-
-                        const submitForm = () => {
-                            if (typeof grecaptcha !== 'undefined' && siteKey) {
-                                grecaptcha.ready(function() {
-                                    grecaptcha.execute(siteKey, {
-                                        action: 'login'
-                                    }).then(function(token) {
-                                        document.getElementById('g-recaptcha-response')
-                                            .value = token;
-                                        form.submit();
-                                    }).catch(function() {
-                                        form.submit();
-                                    });
-                                });
-                            } else {
-                                form.submit();
-                            }
-                        };
 
                         setTimeout(submitForm, 300);
                     }

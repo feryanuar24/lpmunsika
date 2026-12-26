@@ -23,12 +23,27 @@ class RecaptchaRule implements ValidationRule
     }
 
     /**
+     * Determine whether reCAPTCHA verification is enabled.
+     */
+    public static function isEnabled(): bool
+    {
+        return !app()->environment('testing')
+            && (bool) config('services.recaptcha.enabled', true)
+            && filled(config('services.recaptcha.site_key'))
+            && filled(config('services.recaptcha.secret_key'));
+    }
+
+    /**
      * Run the validation rule.
      *
      * @param  \Closure(string, ?string=): \Illuminate\Translation\PotentiallyTranslatedString  $fail
      */
     public function validate(string $attribute, mixed $value, Closure $fail): void
     {
+        if (!self::isEnabled()) {
+            return;
+        }
+
         $secretKey = config('services.recaptcha.secret_key');
 
         if (empty($secretKey)) {

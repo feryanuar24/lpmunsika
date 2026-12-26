@@ -24,7 +24,7 @@ class VerifyEmailRequest extends FormRequest
      */
     public function rules(): array
     {
-        if (!app()->environment('testing')) {
+        if (RecaptchaRule::isEnabled()) {
             return [
                 'g-recaptcha-response' => ['required', new RecaptchaRule('verify_email')],
             ];

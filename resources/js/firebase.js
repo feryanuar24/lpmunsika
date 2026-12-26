@@ -1,12 +1,6 @@
-// Import the functions you need from the SDKs you need
 import { initializeApp } from "firebase/app";
-import { getAnalytics } from "firebase/analytics";
-import { getMessaging, getToken, onMessage } from "firebase/messaging";
-// TODO: Add SDKs for Firebase products that you want to use
-// https://firebase.google.com/docs/web/setup#available-libraries
+import { getMessaging, getToken, isSupported, onMessage } from "firebase/messaging";
 
-// Your web app's Firebase configuration
-// For Firebase JS SDK v7.20.0 and later, measurementId is optional
 const firebaseConfig = {
     apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
     authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
@@ -17,27 +11,85 @@ const firebaseConfig = {
     measurementId: import.meta.env.VITE_FIREBASE_MEASUREMENT_ID,
 };
 
-// Initialize Firebase
-const app = initializeApp(firebaseConfig);
-const messaging = getMessaging(app);
+let messagingPromise = null;
 
-// Notif permission and token retrieval
+function isAuthenticated() {
+    return document.querySelector('meta[name="auth_user"]')?.content === "1";
+}
+
+function hasFirebaseConfig() {
+    return Boolean(
+        firebaseConfig.apiKey &&
+            firebaseConfig.projectId &&
+            firebaseConfig.messagingSenderId &&
+            firebaseConfig.appId,
+    );
+}
+
+async function getMessagingInstance() {
+    if (messagingPromise) {
+        return messagingPromise;
+    }
+
+    messagingPromise = (async () => {
+        try {
+            if (
+                !hasFirebaseConfig() ||
+                !window.isSecureContext ||
+                !("Notification" in window)
+            ) {
+                return null;
+            }
+
+            const supported = await isSupported();
+            if (!supported) {
+                return null;
+            }
+
+            const app = initializeApp(firebaseConfig);
+            return getMessaging(app);
+        } catch {
+            return null;
+        }
+    })();
+
+    return messagingPromise;
+}
+
+// Notification permission and token retrieval
 export async function initFCM() {
     try {
-        const permission = await Notification.requestPermission();
-
-        if (permission !== "granted") {
-            console.error("Notification permission not granted");
+        const vapidKey = import.meta.env.VITE_FIREBASE_VAPID_KEY;
+        if (!isAuthenticated() || !vapidKey) {
             return;
         }
 
-        const fcmToken = await getToken(messaging, {
-            vapidKey: import.meta.env.VITE_FIREBASE_VAPID_KEY,
-        });
+        const messaging = await getMessagingInstance();
+        if (!messaging) {
+            return;
+        }
 
+        if (Notification.permission === "denied") {
+            return;
+        }
+
+        const permission =
+            Notification.permission === "granted"
+                ? "granted"
+                : await Notification.requestPermission();
+
+        if (permission !== "granted") {
+            return;
+        }
+
+        const fcmToken = await getToken(messaging, { vapidKey });
         const csrfToken = document.querySelector(
             'meta[name="csrf_token"]',
-        ).content;
+        )?.content;
+
+        if (!fcmToken || !csrfToken) {
+            return;
+        }
 
         const response = await fetch("/users/save-fcm-token", {
             method: "POST",
@@ -48,19 +100,46 @@ export async function initFCM() {
             },
             body: JSON.stringify({ fcm_token: fcmToken }),
         });
-        const data = await response.json();
-        console.log("Respon firebase:", data.message);
-    } catch (error) {
-        console.error(error);
+
+        if (
+            !response.ok ||
+            !response.headers.get("content-type")?.includes("application/json")
+        ) {
+            return;
+        }
+
+        await response.json();
+    } catch {
+        // Silently skip FCM errors when unsupported or blocked by browser settings.
     }
 }
 
 // Handle foreground messages
-export const listenFCM = () => {
-    onMessage(messaging, (payload) => {
-        new Notification(payload.data?.title || payload.notification?.title, {
-            body: payload.data?.body || payload.notification?.body,
-            icon: payload.data?.image || payload.notification?.image,
+export async function listenFCM() {
+    try {
+        if (!isAuthenticated()) {
+            return;
+        }
+
+        const messaging = await getMessagingInstance();
+        if (!messaging) {
+            return;
+        }
+
+        onMessage(messaging, (payload) => {
+            if (Notification.permission !== "granted") {
+                return;
+            }
+
+            new Notification(
+                payload.data?.title || payload.notification?.title,
+                {
+                    body: payload.data?.body || payload.notification?.body,
+                    icon: payload.data?.image || payload.notification?.image,
+                },
+            );
         });
-    });
-};
+    } catch {
+        // Silently skip FCM listener errors.
+    }
+}

@@ -42,9 +42,11 @@
 @endsection
 
 @push('scripts')
-    <script
-        src="https://www.google.com/recaptcha/api.js?render={{ config('services.recaptcha.site_key', env('RECAPTCHA_SITE_KEY')) }}">
-    </script>
+    @if (\App\Rules\RecaptchaRule::isEnabled())
+        <script
+            src="https://www.google.com/recaptcha/api.js?render={{ config('services.recaptcha.site_key') }}">
+        </script>
+    @endif
 
     <script>
         document.getElementById('forgot-password-form').addEventListener('submit', function(e) {
@@ -75,7 +77,7 @@
 
                         const form = this;
                         const siteKey =
-                            '{{ config('services.recaptcha.site_key', env('RECAPTCHA_SITE_KEY')) }}';
+                            '{{ \App\Rules\RecaptchaRule::isEnabled() ? config('services.recaptcha.site_key') : '' }}';
 
                         const submitForm = () => {
                             if (typeof grecaptcha !== 'undefined' && siteKey) {

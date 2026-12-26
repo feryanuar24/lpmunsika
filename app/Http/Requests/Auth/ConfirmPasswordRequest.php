@@ -26,7 +26,7 @@ class ConfirmPasswordRequest extends FormRequest
             'password' => ['required', 'current_password'],
         ];
 
-        if (!app()->environment('testing')) {
+        if (RecaptchaRule::isEnabled()) {
             $rules['g-recaptcha-response'] = ['required', new RecaptchaRule('confirm_password')];
         }
 

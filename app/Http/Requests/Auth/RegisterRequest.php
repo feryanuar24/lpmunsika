@@ -46,7 +46,7 @@ class RegisterRequest extends FormRequest
             ],
         ];
 
-        if (!app()->environment('testing')) {
+        if (RecaptchaRule::isEnabled()) {
             $rules['g-recaptcha-response'] = ['required', new RecaptchaRule('register')];
         }
 
