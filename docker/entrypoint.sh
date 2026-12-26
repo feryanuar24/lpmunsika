@@ -20,4 +20,19 @@ chown www-data:www-data \
     /var/www/html/storage/app \
     /var/www/html/storage/app/public
 
+if [ -d /var/www/public-shared ]; then
+    rm -rf /var/www/public-shared/build
+    for item in /var/www/html/public/* /var/www/html/public/.[!.]*; do
+        [ -e "$item" ] || continue
+        name=$(basename "$item")
+        [ "$name" = "storage" ] && continue
+        cp -a "$item" /var/www/public-shared/
+    done
+    mkdir -p /var/www/public-shared/storage
+fi
+
+if [ ! -e /var/www/html/public/storage ]; then
+    ln -s /var/www/html/storage/app/public /var/www/html/public/storage
+fi
+
 exec "$@"
