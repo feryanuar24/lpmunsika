@@ -83,5 +83,9 @@ COPY --from=frontend --chown=www-data:www-data /app/public/build ./public/build
 RUN mkdir -p bootstrap/cache storage/framework/{sessions,views,cache} storage/logs \
     && chown -R www-data:www-data /var/www/html/bootstrap/cache /var/www/html/storage
 
+COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
+RUN chmod +x /usr/local/bin/entrypoint.sh
+
 EXPOSE 9000
+ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
 CMD ["php-fpm"]

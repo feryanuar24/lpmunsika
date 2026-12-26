@@ -73,9 +73,10 @@ jobs:
             cd /var/www/lpmunsika
             docker compose pull app
             docker compose up -d --no-deps app
-            docker compose exec -T app php artisan migrate --force || true
-            docker compose exec -T app php artisan optimize:clear
-            docker compose exec -T app php artisan config:cache
-            docker compose exec -T app php artisan route:cache
-            docker compose exec -T app php artisan view:cache
+            docker compose exec -T app /usr/local/bin/entrypoint.sh true
+            docker compose exec -T -u www-data app php artisan migrate --force || true
+            docker compose exec -T -u www-data app php artisan optimize:clear
+            docker compose exec -T -u www-data app php artisan config:cache
+            docker compose exec -T -u www-data app php artisan route:cache
+            docker compose exec -T -u www-data app php artisan view:cache
             docker image prune -f
