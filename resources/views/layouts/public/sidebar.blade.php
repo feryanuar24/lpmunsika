@@ -74,7 +74,7 @@
             @foreach ($youtube as $embed)
                 <div class="kt-card overflow-hidden">
                     <div class="w-full embed-preview">
-                        {!! $embed->embed_code !!}
+                        {!! $embed->rendered_embed_code !!}
                     </div>
                 </div>
             @endforeach
@@ -89,7 +89,7 @@
             @foreach ($spotify as $embed)
                 <div class="kt-card overflow-hidden">
                     <div class="w-full embed-preview">
-                        {!! $embed->embed_code !!}
+                        {!! $embed->rendered_embed_code !!}
                     </div>
                 </div>
             @endforeach
