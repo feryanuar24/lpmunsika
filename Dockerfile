@@ -57,6 +57,7 @@ RUN sed -i 's|^listen = .*|listen = 0.0.0.0:9000|' /usr/local/etc/php-fpm.d/www.
     && sed -i 's|^;clear_env = no|clear_env = no|' /usr/local/etc/php-fpm.d/www.conf
 
 RUN { \
+    echo '[www]'; \
     echo 'pm = dynamic'; \
     echo 'pm.max_children = 8'; \
     echo 'pm.start_servers = 2'; \
@@ -71,7 +72,7 @@ RUN { \
     echo 'opcache.interned_strings_buffer=8'; \
     echo 'opcache.max_accelerated_files=10000'; \
     echo 'opcache.validate_timestamps=0'; \
-    } > /usr/local/etc/php-fpm.d/zz-opcache.ini
+    } > /usr/local/etc/php/conf.d/zz-opcache.ini
 
 WORKDIR /var/www/html
 
