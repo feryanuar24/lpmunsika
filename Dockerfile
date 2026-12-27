@@ -90,7 +90,7 @@ FROM base AS production
 
 RUN cp "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini"
 
-COPY docker/php/opcache.production.ini /usr/local/etc/php/conf.d/zz-opcache.ini
+COPY docker/php/php.production.ini /usr/local/etc/php/conf.d/zzz-production.ini
 
 COPY --from=vendor /app/vendor ./vendor
 COPY . .
