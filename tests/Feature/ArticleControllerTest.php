@@ -31,7 +31,7 @@ class ArticleControllerTest extends TestCase
             'description' => 'Role for article test',
         ]);
 
-        $user = User::factory()->create();
+        $user = User::factory()->create(['fcm_token' => null]);
         $user->addRole($role);
         $this->actingAs($user);
 
