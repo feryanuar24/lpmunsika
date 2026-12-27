@@ -10,7 +10,7 @@ COPY vite.config.* ./
 COPY public ./public
 RUN npm run build
 
-# Stage 2: Install PHP dependencies
+# Stage 2: Install PHP dependencies (production)
 FROM composer:2 AS vendor
 WORKDIR /app
 
@@ -25,8 +25,8 @@ RUN composer install \
 COPY . .
 RUN composer dump-autoload --optimize --no-dev --no-scripts
 
-# Stage 3: Runtime PHP-FPM Alpine untuk VM e2-micro
-FROM php:8.6-fpm-alpine AS runtime
+# Stage 3: Shared PHP-FPM Alpine base
+FROM php:8.6-fpm-alpine AS base
 
 RUN apk add --no-cache \
     icu-libs \
@@ -53,38 +53,42 @@ RUN apk add --no-cache \
     gd \
     && apk del .build-deps
 
-RUN sed -i 's|^listen = .*|listen = 0.0.0.0:9000|' /usr/local/etc/php-fpm.d/www.conf \
-    && sed -i 's|^;clear_env = no|clear_env = no|' /usr/local/etc/php-fpm.d/www.conf
-
-RUN { \
-    echo '[www]'; \
-    echo 'pm = dynamic'; \
-    echo 'pm.max_children = 8'; \
-    echo 'pm.start_servers = 2'; \
-    echo 'pm.min_spare_servers = 1'; \
-    echo 'pm.max_spare_servers = 4'; \
-    echo 'pm.max_requests = 300'; \
-    } > /usr/local/etc/php-fpm.d/zz-lpmunsika.conf
-
-RUN { \
-    echo 'opcache.enable=1'; \
-    echo 'opcache.memory_consumption=64'; \
-    echo 'opcache.interned_strings_buffer=8'; \
-    echo 'opcache.max_accelerated_files=10000'; \
-    echo 'opcache.validate_timestamps=0'; \
-    } > /usr/local/etc/php/conf.d/zz-opcache.ini
+COPY docker/php/fpm-pool.conf /usr/local/etc/php-fpm.d/zz-lpmunsika.conf
+COPY docker/php/php.ini /usr/local/etc/php/conf.d/zz-php.ini
 
 WORKDIR /var/www/html
+
+# Stage 4: Local development (used by docker-compose.yml)
+FROM base AS development
+
+RUN apk add --no-cache git unzip shadow \
+    && groupmod -o -g 1000 www-data \
+    && usermod -o -u 1000 -g www-data www-data
+
+COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
+
+USER www-data
+
+EXPOSE 9000
+CMD ["php-fpm"]
+
+# Stage 5: Production runtime (default target, tuned for e2-micro)
+FROM base AS runtime
+
+COPY docker/php/opcache.ini /usr/local/etc/php/conf.d/zz-opcache.ini
 
 COPY --from=vendor /app/vendor ./vendor
 COPY --chown=www-data:www-data . .
 COPY --from=frontend --chown=www-data:www-data /app/public/build ./public/build
 
-RUN mkdir -p bootstrap/cache storage/framework/{sessions,views,cache} storage/logs \
+RUN mkdir -p bootstrap/cache storage/app/public storage/framework/cache/data storage/framework/sessions storage/framework/testing storage/framework/views storage/logs \
     && chown -R www-data:www-data /var/www/html/bootstrap/cache /var/www/html/storage
 
 COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod +x /usr/local/bin/entrypoint.sh
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+    CMD SCRIPT_NAME=/ping SCRIPT_FILENAME=/ping REQUEST_METHOD=GET cgi-fcgi -bind -connect 127.0.0.1:9000 | grep -q pong
 
 EXPOSE 9000
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
