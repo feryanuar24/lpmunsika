@@ -22,5 +22,5 @@
 Homestead.json
 Homestead.yaml
 Thumbs.db
-docker-compose.prod.yml
-docker/nginx/prod.conf
+docker-compose.production.yml
+docker/nginx/production.conf

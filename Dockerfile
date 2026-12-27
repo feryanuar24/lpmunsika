@@ -63,7 +63,7 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
     CMD SCRIPT_NAME=/ping SCRIPT_FILENAME=/ping REQUEST_METHOD=GET cgi-fcgi -bind -connect 127.0.0.1:9000 | grep -q pong
 
 # Stage 4: Local development (used by docker-compose.yml)
-FROM base AS development
+FROM base AS local
 
 ARG UID=1000
 ARG GID=1000
@@ -75,7 +75,7 @@ RUN apk add --no-cache git unzip shadow \
     && groupmod -o -g ${GID} www-data \
     && usermod -o -u ${UID} -g www-data www-data
 
-COPY docker/php/dev.ini /usr/local/etc/php/conf.d/zzz-dev.ini
+COPY docker/php/php.local.ini /usr/local/etc/php/conf.d/zzz-local.ini
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 
 ENV COMPOSER_HOME=/tmp/composer
@@ -86,11 +86,11 @@ EXPOSE 9000
 CMD ["php-fpm"]
 
 # Stage 5: Production runtime (default target, tuned for e2-micro)
-FROM base AS runtime
+FROM base AS production
 
 RUN cp "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini"
 
-COPY docker/php/opcache.ini /usr/local/etc/php/conf.d/zz-opcache.ini
+COPY docker/php/opcache.production.ini /usr/local/etc/php/conf.d/zz-opcache.ini
 
 COPY --from=vendor /app/vendor ./vendor
 COPY . .
@@ -100,7 +100,7 @@ RUN mkdir -p bootstrap/cache storage/app/public storage/framework/cache/data sto
     && ln -sfn /var/www/html/storage/app/public /var/www/html/public/storage \
     && chown -R www-data:www-data /var/www/html/bootstrap/cache /var/www/html/storage
 
-COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
+COPY docker/entrypoint.production.sh /usr/local/bin/entrypoint.sh
 RUN chmod +x /usr/local/bin/entrypoint.sh
 
 EXPOSE 9000
