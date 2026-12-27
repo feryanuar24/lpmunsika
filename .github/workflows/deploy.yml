@@ -60,6 +60,7 @@ jobs:
 
   deploy-gcp:
     needs: build-and-push
+    permissions: {}
     runs-on: ubuntu-latest
     steps:
       - name: Deploy to GCP Debian VM via SSH
