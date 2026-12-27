@@ -1,42 +1,77 @@
+name: lpmunsika
+
+x-logging: &default-logging
+    driver: json-file
+    options:
+        max-size: "10m"
+        max-file: "3"
+
+x-php-app: &php-app
+    image: lpmunsika-dev:latest
+    build:
+        context: .
+        target: development
+        args:
+            UID: ${UID:-1000}
+            GID: ${GID:-1000}
+    restart: unless-stopped
+    working_dir: /var/www/html
+    volumes:
+        - .:/var/www/html
+    environment:
+        DB_HOST: mysql
+        DB_PORT: 3306
+        REDIS_HOST: redis
+        REDIS_PORT: 6379
+        MAIL_HOST: mailpit
+        MAIL_PORT: 1025
+        AWS_ENDPOINT: http://alarik:8080
+    networks:
+        - lpmunsika-network
+    logging: *default-logging
+
 services:
     app:
-        build:
-            context: .
-            target: development
-        container_name: lpmunsika-app
-        restart: unless-stopped
-        working_dir: /var/www/html
-        volumes:
-            - .:/var/www/html
-        networks:
-            - lpmunsika-network
+        <<: *php-app
         depends_on:
             mysql:
                 condition: service_healthy
             redis:
                 condition: service_healthy
             mailpit:
-                condition: service_started
+                condition: service_healthy
             alarik:
-                condition: service_started
+                condition: service_healthy
+        healthcheck:
+            test: [ "CMD-SHELL", "SCRIPT_NAME=/ping SCRIPT_FILENAME=/ping REQUEST_METHOD=GET cgi-fcgi -bind -connect 127.0.0.1:9000 | grep -q pong" ]
+            interval: 10s
+            timeout: 5s
+            retries: 5
+            start_period: 10s
 
     nginx:
-        image: nginx:alpine
-        container_name: lpmunsika-nginx
+        image: nginx:stable-alpine
         restart: unless-stopped
         ports:
-            - "8000:80"
+            - "127.0.0.1:${APP_PORT:-8000}:80"
         volumes:
-            - .:/var/www/html
+            - .:/var/www/html:ro
             - ./docker/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+        depends_on:
+            app:
+                condition: service_healthy
+        healthcheck:
+            test: [ "CMD-SHELL", "wget -q --spider http://127.0.0.1/nginx-health || exit 1" ]
+            interval: 10s
+            timeout: 3s
+            retries: 5
+            start_period: 5s
         networks:
             - lpmunsika-network
-        depends_on:
-            - app
+        logging: *default-logging
 
     mysql:
         image: mysql:8.4
-        container_name: lpmunsika-mysql
         restart: unless-stopped
         command:
             - --character-set-server=utf8mb4
@@ -45,81 +80,89 @@ services:
             - --innodb_buffer_pool_size=64M
             - --innodb_log_buffer_size=16M
             - --max_connections=50
+            - --skip-log-bin
         environment:
-            MYSQL_ROOT_PASSWORD: ${DB_PASSWORD:-password}
+            MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-root}
             MYSQL_DATABASE: ${DB_DATABASE:-lpmunsika}
+            MYSQL_USER: ${MYSQL_USER:-lpmunsika}
+            MYSQL_PASSWORD: ${DB_PASSWORD:-password}
         ports:
-            - "3307:3306"
+            - "127.0.0.1:${DB_PORT:-3306}:3306"
         volumes:
             - lpmunsika-mysql-data:/var/lib/mysql
-        networks:
-            - lpmunsika-network
         healthcheck:
-            test:
-                [
-                    "CMD-SHELL",
-                    "mysqladmin ping -h 127.0.0.1 -u root -p$${MYSQL_ROOT_PASSWORD}",
-                ]
+            test: [ "CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_ROOT_PASSWORD\" mysqladmin ping -h 127.0.0.1 -u root --silent" ]
             interval: 5s
             timeout: 5s
             retries: 10
             start_period: 15s
-
-    redis:
-        image: redis:alpine
-        container_name: lpmunsika-redis
-        restart: unless-stopped
-        ports:
-            - "6380:6379"
-        volumes:
-            - lpmunsika-redis-data:/data
         networks:
             - lpmunsika-network
+        logging: *default-logging
+
+    redis:
+        image: redis:7-alpine
+        restart: unless-stopped
+        command: redis-server --appendonly yes --maxmemory 128mb --maxmemory-policy allkeys-lru
+        ports:
+            - "127.0.0.1:${REDIS_PORT:-6380}:6379"
+        volumes:
+            - lpmunsika-redis-data:/data
         healthcheck:
-            test: ["CMD", "redis-cli", "ping"]
+            test: [ "CMD", "redis-cli", "ping" ]
             interval: 5s
             timeout: 3s
             retries: 5
+        networks:
+            - lpmunsika-network
+        logging: *default-logging
 
     mailpit:
-        image: axllent/mailpit
-        container_name: lpmunsika-mailpit
+        image: axllent/mailpit:v1
         restart: unless-stopped
         environment:
             MP_SMTP_AUTH_ACCEPT_ANY: 1
             MP_SMTP_AUTH_ALLOW_INSECURE: 1
         ports:
-            - "8025:8025"
-            - "1025:1025"
+            - "127.0.0.1:${MAIL_CONSOLE_PORT:-8025}:8025"
+            - "127.0.0.1:${MAIL_PORT:-1025}:1025"
+        healthcheck:
+            test: [ "CMD", "/mailpit", "readyz" ]
+            interval: 10s
+            timeout: 5s
+            retries: 5
+            start_period: 5s
         networks:
             - lpmunsika-network
+        logging: *default-logging
 
     queue:
-        build:
-            context: .
-            target: development
-        container_name: lpmunsika-queue
-        restart: unless-stopped
-        working_dir: /var/www/html
-        volumes:
-            - .:/var/www/html
-        networks:
-            - lpmunsika-network
+        <<: *php-app
+        init: true
+        stop_signal: SIGTERM
+        stop_grace_period: 30s
+        command: php artisan queue:work --tries=3 --timeout=90 --sleep=3 --max-time=3600
         depends_on:
             mysql:
                 condition: service_healthy
             redis:
                 condition: service_healthy
             mailpit:
-                condition: service_started
-        command: php artisan queue:work --tries=3 --timeout=90
+                condition: service_healthy
+            alarik:
+                condition: service_healthy
+        healthcheck:
+            test: [ "CMD-SHELL", "pgrep -f 'artisan queue:work' > /dev/null || exit 1" ]
+            interval: 15s
+            timeout: 5s
+            retries: 3
+            start_period: 10s
 
     alarik:
         image: ghcr.io/achtungsoftware/alarik:latest
-        container_name: lpmunsika-alarik
         restart: unless-stopped
         ports:
-            - "8080:8080"
+            - "127.0.0.1:${ALARIK_PORT:-8080}:8080"
         environment:
             API_BASE_URL: ${ALARIK_API_URL:-http://localhost:8080}
             CONSOLE_BASE_URL: ${ALARIK_CONSOLE_URL:-http://localhost:3000}
@@ -129,38 +172,48 @@ services:
             ALLOW_ACCOUNT_CREATION: ${ALARIK_ALLOW_ACCOUNT_CREATION:-false}
         volumes:
             - lpmunsika-alarik-data:/app/Storage
+        healthcheck:
+            test: [ "CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080" ]
+            interval: 5s
+            timeout: 3s
+            retries: 10
+            start_period: 10s
         networks:
             - lpmunsika-network
+        logging: *default-logging
 
     alarik-console:
         image: ghcr.io/achtungsoftware/alarik-console:latest
-        container_name: lpmunsika-alarik-console
         restart: unless-stopped
         ports:
-            - "3000:3000"
+            - "127.0.0.1:${ALARIK_CONSOLE_PORT:-3000}:3000"
         environment:
             NUXT_PUBLIC_API_BASE_URL: ${ALARIK_API_URL:-http://localhost:8080}
             NUXT_PUBLIC_CONSOLE_BASE_URL: ${ALARIK_CONSOLE_URL:-http://localhost:3000}
             NUXT_PUBLIC_ALLOW_ACCOUNT_CREATION: ${ALARIK_ALLOW_ACCOUNT_CREATION:-false}
         depends_on:
-            - alarik
+            alarik:
+                condition: service_healthy
         networks:
             - lpmunsika-network
+        logging: *default-logging
 
     node:
-        image: node:24-alpine
-        container_name: lpmunsika-node
+        image: node:26-alpine
         restart: unless-stopped
         init: true
-        user: 1000:1000
+        user: "${UID:-1000}:${GID:-1000}"
         working_dir: /var/www/html
+        environment:
+            npm_config_cache: /tmp/.npm
         volumes:
             - .:/var/www/html
         ports:
-            - "5173:5173"
+            - "127.0.0.1:${VITE_PORT:-5173}:5173"
+        command: sh -c "[ -d node_modules ] || npm ci; npm run dev -- --host 0.0.0.0"
         networks:
             - lpmunsika-network
-        command: sh -c "npm run dev -- --host 0.0.0.0"
+        logging: *default-logging
 
 networks:
     lpmunsika-network:

@@ -17,15 +17,17 @@ STAMP_FILE="/tmp/entrypoint.synced"
             /var/www/html/storage/framework/views \
             /var/www/html/storage/logs
 
-        chown -R www-data:www-data \
-            /var/www/html/bootstrap/cache \
-            /var/www/html/storage/framework \
-            /var/www/html/storage/logs
+        if [ "$(id -u)" = "0" ]; then
+            chown -R www-data:www-data \
+                /var/www/html/bootstrap/cache \
+                /var/www/html/storage/framework \
+                /var/www/html/storage/logs
 
-        chown www-data:www-data \
-            /var/www/html/storage \
-            /var/www/html/storage/app \
-            /var/www/html/storage/app/public
+            chown www-data:www-data \
+                /var/www/html/storage \
+                /var/www/html/storage/app \
+                /var/www/html/storage/app/public
+        fi
 
         if [ -d /var/www/public-shared ]; then
             rm -rf /var/www/public-shared/build
@@ -38,7 +40,7 @@ STAMP_FILE="/tmp/entrypoint.synced"
             mkdir -p /var/www/public-shared/storage
         fi
 
-        if [ ! -e /var/www/html/public/storage ]; then
+        if [ "$(id -u)" = "0" ] && [ ! -e /var/www/html/public/storage ]; then
             ln -s /var/www/html/storage/app/public /var/www/html/public/storage
         fi
 

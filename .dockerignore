@@ -22,6 +22,11 @@
 /public/hot
 /storage/*.key
 /storage/pail
+/storage/app/*.json
+/storage/app/private/*
+/storage/app/public/*
+!/storage/app/private/.gitignore
+!/storage/app/public/.gitignore
 /storage/logs/*
 /storage/framework/cache/*
 /storage/framework/sessions/*
@@ -37,7 +42,7 @@
 Dockerfile
 docker-compose*.yml
 .dockerignore
-/docker/nginx/prod.conf
+/docker/nginx/
 
 # Documentation & tests
 README.md
